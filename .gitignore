@@ -485,3 +485,4 @@ $RECYCLE.BIN/
 # ЛАБ 8: великий згенерований файл і службова папка
 data/big.json
 Claude outputs/
+TestResults/

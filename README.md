@@ -324,7 +324,110 @@ dotnet run --project src/Cli
    виконують обидва варіанти). Зайві `ToList` збільшують використання пам'яті приблизно на 800 КБ: це копія списку зі
    100 000 посилань (100 000 × 8 байт). Висновок: проміжні `ToList` швидкості не додають, а лише витрачають пам'ять,
    тому матеріалізувати результат варто один раз, у кінці ланцюжка.
+## Лабораторна 8: async/await, скасування, DomainException, unit-тести
 
+### Що додано
+
+| Файл | Призначення |
+|---|---|
+| `src/Core/DomainException.cs` | виняток для порушень бізнес-правил домену |
+| `src/Core/Abstractions/ICatalogImporter.cs` | асинхронний контракт імпорту (`LoadAsync`, `LoadStreamAsync`) |
+| `src/Core/Import/JsonCatalogImporter.cs` | асинхронне читання каталогу з JSON |
+| `LendingService.ImportAsync` / `ImportStreamAsync` | додавання записів у сховище з подіями `Changed` |
+| `src/Cli/ImportCommands.cs` | підкоманди `async-import`, `async-stream`, `async-generate` |
+| `tests/Core.Tests` | проєкт xUnit, 18 тестів |
+
+### Асинхронний імпорт
+
+Файл читається через `FileStream` з `useAsync: true` і `JsonSerializer.DeserializeAsync`, тому під час очікування диска потік не блокується. `Task.Run` навколо синхронного читання не використовується, бо це лише переносило б блокування в інший потік. Імпортер передається в сервіс параметром (`ICatalogImporter`), як у попередніх лабах.
+
+### Скасування
+
+`CancellationToken` проходить увесь ланцюжок: `Main` → `ImportAsync` → `LoadAsync` → `DeserializeAsync`. У циклах викликається `ThrowIfCancellationRequested`. У `Cli` `catch (OperationCanceledException)` стоїть перед іншими обробниками. Скасувати імпорт можна двома способами:
+
+- **Ctrl+C**: `Console.CancelKeyPress` не вбиває процес, а скасовує токен;
+- **`--timeout-ms N`**: `CancelAfter`.
+
+Два джерела зв'язано через `CancellationTokenSource.CreateLinkedTokenSource`, тому повідомлення розрізняє таймаут і дію користувача. Підписка на `CancelKeyPress` знімається у `finally` (як відписка від подій у лабі 6).
+
+### Помилки: що чим повідомляється
+
+| Ситуація | Тип винятку | Повідомлення | Код виходу |
+|---|---|---|---|
+| порушення правил домену (повторна видача, невідомий id, поганий запис у файлі) | `DomainException` | `Дані відхилено: …` | 3 |
+| некоректний аргумент (порожній ISBN) | `ArgumentException` | загортається в `DomainException` з номером запису, першопричина лишається в `InnerException` | 3 |
+| пошкоджений JSON | `JsonException` | `Файл пошкоджено (некоректний JSON)…` | 4 |
+| файлу немає | `FileNotFoundException` | `Файл не знайдено: …` | 1 |
+| інша помилка вводу-виводу | `IOException` | `Помилка читання файлу: …` | 5 |
+| скасування | `OperationCanceledException` | `Імпорт скасовано…` | 2 |
+| успіх | | `Імпортовано записів: N` | 0 |
+
+`DomainException` замінила `InvalidOperationException` лише для бізнес-правил (`BookCopy`, `Loan`, `LoanLimitPolicy`, `LendingService`). Дубль id у сховищі лишився `InvalidOperationException`, бо це не правило домену, а помилка сховища.
+
+Імпорт **атомарний**: увесь файл спочатку читається і перевіряється, тільки потім записи додаються в сховище. Якщо другий запис поганий, перший теж не потрапляє у сховище. Імпорт **ідемпотентний**: записи, id яких уже є, пропускаються, тож повторний запуск нічого не дублює.
+
+### Запуск
+
+```
+dotnet run --project src/Cli -- async-import                         # data/sample.json
+dotnet run --project src/Cli -- async-import data/broken.json        # другий запис без ISBN
+dotnet run --project src/Cli -- async-import data/broken-syntax.json # обірваний JSON
+dotnet run --project src/Cli -- async-import nope.json               # файлу немає
+dotnet run --project src/Cli -- async-stream                         # потоковий імпорт
+dotnet run --project src/Cli -- async-generate 1000000               # створює data/big.json
+dotnet run --project src/Cli -- async-import data/big.json --timeout-ms 30
+dotnet test tests/Core.Tests
+```
+
+Приклади виводу:
+
+```
+  Імпорт: 100%
+Імпортовано записів: 11
+Подій Changed: 11, час: 117 мс
+
+Дані відхилено: Запис 2: ISBN не може бути порожнім (Parameter 'isbn')
+
+Файл не знайдено: nope.json
+
+Імпорт скасовано: перевищено таймаут 30 мс.
+```
+
+Імпорт 1 000 000 записів (92 МБ) триває близько 7,6 с, тож його зручно переривати через Ctrl+C: виводиться `Імпорт скасовано.`, програма завершується з кодом 2 без стектрейсу.
+
+### Тести (xUnit)
+
+18 тестів у `tests/Core.Tests`, усі проходять. Кожен має структуру Arrange-Act-Assert, дані задано явно, поточна дата не використовується, файли створюються у тимчасовій папці й видаляються у `finally`.
+
+| Клас | Що перевіряється |
+|---|---|
+| `LendingServiceTests` | видача, повторна видача (`DomainException`), невідомий id, подія `Changed` |
+| `ReportServiceTests` | `Overdue` (`[Theory]`: до дедлайну, у день дедлайну, після), стабільний порядок `TopReaders` |
+| `ImportTests` | уже скасований токен, неправильний запис (номер у повідомленні, `InnerException`, порожнє сховище), ідемпотентність, зв'язаний токен, потоковий імпорт |
+| `DomainTests` | `ArgumentException` проти `DomainException`, повторне закриття `Loan`, `Totals` на порожній послідовності |
+
+### Покриття коду
+
+```
+dotnet test tests/Core.Tests --collect:"XPlat Code Coverage"
+```
+
+Загальне покриття Core за `line-rate`: **21,9 %** (208 із 949 рядків). Воно невелике, бо Core містить код попередніх лаб без unit-тестів (CSV-імпортери, файлові сховища, згенерований `AppJsonContext`). Для класів цієї лаби покриття вище:
+
+| Клас | Покриття |
+|---|---|
+| `DomainException` | 100 % |
+| `JsonCatalogImporter` (`LoadAsync`, `LoadStreamAsync`) | 91–100 % |
+| `ImportAsync`, `ImportStreamAsync` | 100 % |
+| `Loan` | 81 % |
+| `BookCopy` | 72 % |
+
+### Додаткові завдання
+
+1. **Потоковий імпорт**: `async-stream`, `IAsyncEnumerable<BookCopy>` з `[EnumeratorCancellation]` і `await foreach … WithCancellation(ct)`. Увесь файл у пам'яті не лежить, записи додаються по одному.
+2. **Скасування за таймаутом і Ctrl+C**: `CancelAfter` + `CreateLinkedTokenSource`.
+3. **Прогрес**: `IProgress<int>`; власний `ConsoleProgress` друкує відсотки в тому самому потоці. Стандартний `Progress<T>` у консолі викликає підписника з пулу потоків, тому відсотки могли б з'явитися вже після підсумкового рядка.
+4. **Покриття коду**: `coverlet` (`XPlat Code Coverage`), результат вище.
 
 ### Перевірка linux-x64 публікації в контейнері без .NET (опційне завдання)
 

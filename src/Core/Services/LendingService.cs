@@ -40,7 +40,7 @@ public sealed class LendingService(IBookCopyStore store, INotificationSink? sink
     // ЛАБ 6: readerId і dueDate необов'язкові, щоб старі виклики з лаби 5 працювали без змін
     public void IssueCopy(string id, string? readerId = null, DateOnly? dueDate = null)
     {
-        var copy = _store.GetById(id) ?? throw new InvalidOperationException($"Немає запису з id={id}.");
+                var copy = _store.GetById(id) ?? throw new DomainException($"Немає запису з id={id}.");   // БУЛО: InvalidOperationException
         copy.Issue();       // якщо інваріант кине виняток, до події не дійде
         _store.Update(copy);
         OnChanged(copy.Id, LendingChangeKind.CopyIssued, readerId, dueDate); // ЛАБ 6: після успішної зміни
@@ -48,7 +48,7 @@ public sealed class LendingService(IBookCopyStore store, INotificationSink? sink
 
     public void ReturnCopy(string id)
     {
-        var copy = _store.GetById(id) ?? throw new InvalidOperationException($"Немає запису з id={id}.");
+                var copy = _store.GetById(id) ?? throw new DomainException($"Немає запису з id={id}.");   // БУЛО: InvalidOperationException
         copy.Return();
         _store.Update(copy);
         OnChanged(copy.Id, LendingChangeKind.CopyReturned); // ЛАБ 6: після успішної зміни
@@ -64,5 +64,54 @@ public sealed class LendingService(IBookCopyStore store, INotificationSink? sink
     {
         ArgumentNullException.ThrowIfNull(predicate);
         return _store.List().Where(predicate).ToList();
+    }
+
+    
+    // ЛАБ 8: асинхронний імпорт. Імпортер приходить параметром (ручний DI),
+    // подія Changed піднімається для кожного доданого запису (лаб 6).
+    public async Task<int> ImportAsync(ICatalogImporter importer, string path,
+                                       CancellationToken ct = default, IProgress<int>? progress = null)
+    {
+        ArgumentNullException.ThrowIfNull(importer);
+        var items = await importer.LoadAsync(path, ct);   // увесь файл прочитано й перевірено, ще нічого не додано
+
+        var added = 0;
+        var lastPercent = -1;
+        for (var i = 0; i < items.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var copy = items[i];
+            if (_store.GetById(copy.Id) is null)          // ідемпотентність: що вже є, пропускаємо
+            {
+                _store.Add(copy);
+                OnChanged(copy.Id, LendingChangeKind.BookAdded);
+                added++;
+            }
+
+            // ДОДАТКОВЕ 3: хід імпорту у відсотках (звітуємо лише коли відсоток змінився)
+            var percent = (int)((i + 1) * 100L / items.Count);
+            if (percent != lastPercent)
+            {
+                lastPercent = percent;
+                progress?.Report(percent);
+            }
+        }
+        return added;
+    }
+
+    // ДОДАТКОВЕ 1: потоковий імпорт. Записи додаються по одному, увесь файл у пам'яті не лежить.
+    public async Task<int> ImportStreamAsync(ICatalogImporter importer, string path, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(importer);
+
+        var added = 0;
+        await foreach (var copy in importer.LoadStreamAsync(path).WithCancellation(ct))
+        {
+            if (_store.GetById(copy.Id) is not null) continue;
+            _store.Add(copy);
+            OnChanged(copy.Id, LendingChangeKind.BookAdded);
+            added++;
+        }
+        return added;
     }
 }

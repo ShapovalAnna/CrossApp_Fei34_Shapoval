@@ -13,8 +13,8 @@ public static class LoanLimitPolicy
     {
         int openCount = existingLoans.Count(l => l.ReaderId == readerId && l.Status == LoanStatus.Open);
 
-        if (openCount >= MaxOpenLoansPerReader)
-            throw new InvalidOperationException(
+               if (openCount >= MaxOpenLoansPerReader)
+            throw new DomainException(                       // БУЛО: InvalidOperationException
                 $"Читач {readerId} вже має {openCount} відкритих видач (ліміт {MaxOpenLoansPerReader}) — видача примірника {copy.Id} неможлива");
 
         return Loan.Open(id, copy, readerId, issuedOn);

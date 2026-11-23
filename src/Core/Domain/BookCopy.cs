@@ -30,7 +30,7 @@ public sealed class BookCopy
     public void Issue()
     {
         if (IsIssued)
-            throw new InvalidOperationException(
+            throw new DomainException(                       // БУЛО: InvalidOperationException
                 $"Примірник {Id} вже виданий, повторна видача неможлива");
         IsIssued = true;
     }
@@ -38,7 +38,7 @@ public sealed class BookCopy
     public void Return()
     {
         if (!IsIssued)
-            throw new InvalidOperationException(
+            throw new DomainException(                       // БУЛО: InvalidOperationException 
                 $"Примірник {Id} не видано, повертати нічого");
         IsIssued = false;
     }

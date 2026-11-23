@@ -65,8 +65,8 @@ public sealed class Loan
             _ => false
         };
 
-        if (!allowed)
-            throw new InvalidOperationException(
+               if (!allowed)
+            throw new DomainException(                       // БУЛО: InvalidOperationException
                 $"Видача {Id}: недопустимий перехід стану {Status} -> {target}");
     }
 

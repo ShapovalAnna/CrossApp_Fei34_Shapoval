@@ -24,6 +24,13 @@ if (reportCommand is not null)
     return ReportCommands.Run(reportCommand, inner.List());
 
 // ============================================================
+// ЛАБ 8: асинхронні підкоманди (async-...). Як і report-..., виконуються й завершують програму.
+// Top-level await дозволений, Main стає async автоматично.
+// ============================================================
+var asyncCommand = args.FirstOrDefault(a => a.StartsWith("async-", StringComparison.Ordinal));
+if (asyncCommand is not null)
+    return await ImportCommands.RunAsync(asyncCommand, args);
+// ============================================================
 // Лабораторна 3: імпорт файлів (без змін від попередньої версії)
 // ============================================================
 EnvironmentReport report = EnvironmentInfo.Collect();
@@ -260,7 +267,7 @@ Console.WriteLine($"Після повернення: {service.Find(created.Id)}"
 Console.WriteLine();
 Console.WriteLine("--- Сценарій 4: відмови ---");
 try { service.IssueCopy("NOPE"); }
-catch (InvalidOperationException ex) { Console.WriteLine($"  Немає запису: {ex.Message}"); }
+catch (DomainException ex) { Console.WriteLine($"  Немає запису: {ex.Message}"); }   // БУЛО: InvalidOperationException
 
 try { store.Add(created); }
 catch (InvalidOperationException ex) { Console.WriteLine($"  Дубль id: {ex.Message}"); }
@@ -318,7 +325,7 @@ Console.WriteLine($"Подій отримано: {changes}");      // очік. 
 Console.WriteLine();
 Console.WriteLine("--- Лаб 6, сценарій 2: відмова (події не буде) ---");
 try { service.IssueCopy("NOPE", "R-007", DateOnly.FromDateTime(DateTime.Today)); }
-catch (InvalidOperationException ex) { Console.WriteLine($"  Помилка: {ex.Message}"); }
+catch (DomainException ex) { Console.WriteLine($"  Помилка: {ex.Message}"); }         // БУЛО: InvalidOperationException
 Console.WriteLine($"Подій отримано: {changes}");      // усе ще 2
 
 // ЛАБ 6 (крок 5): відписка. Обробник мовчить, а лямбда-лічильник усе ще працює.
