@@ -5,7 +5,7 @@ using Core.Reports;
 
 namespace Cli;
 
-// ЛАБ 7: підкоманди звітів. Тут лише виклики ReportService і вивід (жодного Where/GroupBy).
+// ЛАБ 7: підкоманди звітів. Тут лише виклики ReportService і вивід .
 public static class ReportCommands
 {
     public static int Run(string command, IReadOnlyList<BookCopy> copies)

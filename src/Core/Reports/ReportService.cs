@@ -10,16 +10,17 @@ public static class ReportService
     public const int LoanPeriodDays = 14;   // термін видачі (у Loan немає DueDate)
 
     private static DateTime DueOn(Loan loan) => loan.IssuedOn.AddDays(LoanPeriodDays);
-
+//групує примірники за ISBN і будує словник
     private static Dictionary<string, int> CountCopiesByIsbn(IEnumerable<BookCopy> copies) =>
-        copies.GroupBy(c => c.Isbn).ToDictionary(g => g.Key, g => g.Count());
+        copies.GroupBy(c => c.Isbn).ToDictionary(g => g.Key, g => g.Count()); 
 
     // 1) report-top: групування + агрегат + топ-N зі стабільним порядком (другий ключ ThenBy)
+    //хто взяв найбільше книг
     public static IReadOnlyList<ReaderLoanLine> TopReaders(IEnumerable<Loan> loans, int n) =>
-        loans.GroupBy(l => l.ReaderId, StringComparer.Ordinal)
+        loans.GroupBy(l => l.ReaderId, StringComparer.Ordinal) //розкладає 19 видач на купки за читачем
              .Select(g => new ReaderLoanLine(g.Key, g.Count(), g.Count(l => l.Status == LoanStatus.Open)))
              .OrderByDescending(r => r.Loans)
-             .ThenBy(r => r.ReaderId, StringComparer.Ordinal)
+             .ThenBy(r => r.ReaderId, StringComparer.Ordinal)//якщо порівну, ставимо за кодом читача
              .Take(n)
              .ToList();
 
