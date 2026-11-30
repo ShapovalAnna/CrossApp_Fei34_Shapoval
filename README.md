@@ -441,6 +441,18 @@ chmod +x ./Cli
 
 Налаштування беруться з `appsettings*.json` і можуть перекриватися (кожне наступне джерело сильніше за попередні): файл, профіль, user-secrets, змінні `CROSSAPP_`, аргументи `--Ключ=значення`. Усі команди виконуються з кореня solution у PowerShell.
 
+### Таблиця ключів конфігурації
+| Ключ | Значення за замовчуванням | Для чого | Змінна середовища |
+|---|---|---|---|
+| `EnvironmentName` | Production (у профілі Development: Development) | назва профілю | `CROSSAPP_EnvironmentName` |
+| `Logging:MinimumLevel` | Information (Debug у Development, Warning у Production) | рівень логування | `CROSSAPP_Logging__MinimumLevel` |
+| `Storage:DataPath` | `data` (у Development: `data-dev`) | тека з файлами даних; відносний шлях рахується від теки програми | `CROSSAPP_Storage__DataPath` або `CROSSAPP_DATA_PATH` |
+| `Storage:FileName` | `catalog.json` | ім'я файлу колекції | `CROSSAPP_Storage__FileName` |
+| `Library:LoanDays` | 14 | термін видачі в днях (звіт `report-overdue`) | `CROSSAPP_Library__LoanDays` |
+| `Integration:ApiKey` | немає (лише в user-secrets) | секретний ключ; у git не потрапляє | `CROSSAPP_Integration__ApiKey` |
+
+Пріоритет джерел (кожне наступне сильніше за попередні): `appsettings.json`, `appsettings.{профіль}.json`, user-secrets, змінні `CROSSAPP_`, аргументи `--Ключ=значення`. Профіль вибирає змінна `CROSSAPP_ENVIRONMENT` (типово Development). У змінних середовища двокрапка в ключі замінюється на `__`.
+
 | Команда | Для чого |
 |---|---|
 | `dotnet add src/Cli package Microsoft.Extensions.Configuration --version "10.*"` (і ще `.Json`, `.EnvironmentVariables`, `.Binder`, `.UserSecrets`, `.CommandLine`) | встановити пакети конфігурації в `Cli`: ядро, читання JSON, змінні середовища, прив'язка до класів, secrets, аргументи |
