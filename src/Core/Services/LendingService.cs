@@ -70,16 +70,17 @@ public sealed class LendingService(IBookCopyStore store, INotificationSink? sink
     // ЛАБ 8: асинхронний імпорт. Імпортер приходить параметром (ручний DI),
     // подія Changed піднімається для кожного доданого запису (лаб 6).
     public async Task<int> ImportAsync(ICatalogImporter importer, string path,
-                                       CancellationToken ct = default, IProgress<int>? progress = null)
+                                       CancellationToken ct = default, IProgress<int>? progress = null) 
     {
         ArgumentNullException.ThrowIfNull(importer);
+        //Сервіс передає той самий токен у LoadAsync і далі рядок 82
         var items = await importer.LoadAsync(path, ct);   // увесь файл прочитано й перевірено, ще нічого не додано
 
         var added = 0;
         var lastPercent = -1;
         for (var i = 0; i < items.Count; i++)
         {
-            ct.ThrowIfCancellationRequested();
+            ct.ThrowIfCancellationRequested(); //сам перевіряє його в циклі додавання
             var copy = items[i];
             if (_store.GetById(copy.Id) is null)          // ідемпотентність: що вже є, пропускаємо
             {

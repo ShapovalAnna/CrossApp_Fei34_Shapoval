@@ -45,15 +45,16 @@ public class LendingServiceTests
     }
 
     [Fact]
+    //Тест на подію
     public void IssueCopy_RaisesChangedEvent()
     {
-        var (service, copy) = Arrange();
+        var (service, copy) = Arrange();//один примірник
         var raised = new List<LendingChangedEventArgs>();
         service.Changed += (_, e) => raised.Add(e);   // підписуємось ПІСЛЯ AddBook, щоб бачити лише видачу
 
         service.IssueCopy(copy.Id, "R-1", new DateOnly(2026, 2, 1));
 
-        var e = Assert.Single(raised);
+        var e = Assert.Single(raised); //подія одна
         Assert.Equal(LendingChangeKind.CopyIssued, e.Kind);
         Assert.Equal(copy.Id, e.CopyId);
         Assert.Equal("R-1", e.ReaderId);

@@ -17,8 +17,8 @@ public sealed class JsonCatalogImporter : ICatalogImporter
     {
         ct.ThrowIfCancellationRequested();   // уже скасовано: навіть не відкриваємо файл
 
-        await using var stream = OpenForAsyncRead(path);
-        var dtos = await JsonSerializer.DeserializeAsync<List<BookDto>>(stream, Options, ct)
+        await using var stream = OpenForAsyncRead(path); //відкривається потік
+        var dtos = await JsonSerializer.DeserializeAsync<List<BookDto>>(stream, Options, ct) //Імпортер передає його в DeserializeAsync
                    ?? throw new DomainException($"Файл {Path.GetFileName(path)} не містить списку.");
 
         var result = new List<BookCopy>(dtos.Count);
@@ -47,7 +47,7 @@ public sealed class JsonCatalogImporter : ICatalogImporter
     }
 
     private static FileStream OpenForAsyncRead(string path) =>
-        new(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true);
+        new(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true); //асинхронний ввід-вивід, потік не блокується
 
     // BookDto -> BookCopy; порушення правил домену стає DomainException з номером запису
     private static BookCopy ToCopy(BookDto? dto, int number)

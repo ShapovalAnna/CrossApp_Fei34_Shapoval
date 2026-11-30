@@ -50,7 +50,8 @@ public static class ImportCommands
         using var timeoutCts = new CancellationTokenSource();
         if (timeoutMs > 0)
             timeoutCts.CancelAfter(timeoutMs);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(userCts.Token, timeoutCts.Token);
+            //Токен створюється в Cli. Він зв'язаний із двох джерел: Ctrl+C і таймаут. далі рядок 72
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(userCts.Token, timeoutCts.Token); 
 
         // Ctrl+C: не вбиваємо процес, а подаємо сигнал скасування
         ConsoleCancelEventHandler onCtrlC = (_, e) => { e.Cancel = true; userCts.Cancel(); };
@@ -69,7 +70,7 @@ public static class ImportCommands
         {
             var added = stream
                 ? await service.ImportStreamAsync(importer, path, linked.Token)
-                : await service.ImportAsync(importer, path, linked.Token, progress);
+                : await service.ImportAsync(importer, path, linked.Token, progress); //токен передаю в ImportAsync сервіс
             Say($"Імпортовано записів: {added}");
             Console.WriteLine($"Подій Changed: {events}, час: {sw.ElapsedMilliseconds} мс");
             return 0;
