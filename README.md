@@ -437,7 +437,33 @@ cd /app
 chmod +x ./Cli
 ./Cli
 ```
+## Лабораторна 9. Шляхи, JSON, конфігурація, secrets
 
+Налаштування беруться з `appsettings*.json` і можуть перекриватися (кожне наступне джерело сильніше за попередні): файл, профіль, user-secrets, змінні `CROSSAPP_`, аргументи `--Ключ=значення`. Усі команди виконуються з кореня solution у PowerShell.
+
+| Команда | Для чого |
+|---|---|
+| `dotnet add src/Cli package Microsoft.Extensions.Configuration --version "10.*"` (і ще `.Json`, `.EnvironmentVariables`, `.Binder`, `.UserSecrets`, `.CommandLine`) | встановити пакети конфігурації в `Cli`: ядро, читання JSON, змінні середовища, прив'язка до класів, secrets, аргументи |
+| `dotnet user-secrets init --project src/Cli` | створити `UserSecretsId` у `Cli.csproj` (це «номер шухляди» для секретів, його можна комітити) |
+| `dotnet user-secrets set "Integration:ApiKey" "local-dev-key" --project src/Cli` | записати секрет у `%APPDATA%\Microsoft\UserSecrets\<UserSecretsId>\secrets.json` поза репозиторієм |
+| `dotnet user-secrets list --project src/Cli` | перевірити, що секрет збережено |
+| `git grep -n "local-dev-key"` | довести, що секрету немає в репозиторії (вивід порожній) |
+| `dotnet build` | зібрати solution; `appsettings*.json` копіюються у вихідну теку |
+| `dotnet test tests/Core.Tests` | запустити 24 тести (18 попередніх і 6 нових: шляхи, автостворення теки, без `.tmp`, кирилиця, пошкоджений JSON) |
+| `dotnet run --project src/Cli -- config` | показати діючі налаштування: профіль, рівень логу, `Storage:DataPath`, повний шлях до файлу, `LoanDays`, факт наявності секрету (профіль Development: Debug, `data-dev`) |
+| `dotnet run --project src/Cli -- export` | записати 18 примірників у `catalog.json` і 13 видань у `editions.json` (атомарно, кирилиця читабельна, теку створює код) |
+| `dotnet run --project src/Cli -- import` | прочитати `catalog.json` назад із перевіркою кожного запису і показати перші три видання |
+| `cd src/Cli; dotnet run -- config; cd ..\..` | показати, що з іншої теки шлях до файлу даних той самий (він рахується від `AppContext.BaseDirectory`, а не від поточної теки) |
+| `$env:CROSSAPP_DATA_PATH="$env:TEMP\crossapp-data"; dotnet run --project src/Cli -- export; Remove-Item Env:CROSSAPP_DATA_PATH` | змінити теку даних змінною середовища без зміни коду; файл з'являється в `Temp\crossapp-data` |
+| `$env:CROSSAPP_Library__LoanDays="7"; dotnet run --project src/Cli -- report-overdue; Remove-Item Env:CROSSAPP_Library__LoanDays` | задати вкладений ключ `Library:LoanDays` (двокрапка стає `__`); звіт прострочень показує «термін 7 днів» |
+| `dotnet run --project src/Cli -- config --Storage:DataPath=cli-data` | перекрити ключ аргументом командного рядка (найвищий пріоритет) |
+| `$env:CROSSAPP_ENVIRONMENT="Production"; dotnet run --project src/Cli -- config; Remove-Item Env:CROSSAPP_ENVIRONMENT` | перемкнути профіль на Production: рівень логу Warning, тека `data` |
+| `$env:CROSSAPP_Integration__ApiKey="from-env"; dotnet run --project src/Cli -- config; Remove-Item Env:CROSSAPP_Integration__ApiKey` | показати, що змінна середовища перекриває user-secrets (довжина ключа 8 замість 13) |
+| у `bin/Debug/net8.0/data-dev/catalog.json` залишити `[ {`, потім `dotnet run --project src/Cli -- import; echo $LASTEXITCODE` | показати обробку пошкодженого JSON: зрозуміле повідомлення без стектрейсу і код завершення 4 |
+| `dotnet run --project src/Cli -- export` (після зіпсованого файлу) | відновити файл даних: старий вміст не читається, файл переписується заново |
+| видалити теку `data-dev`, потім `dotnet run --project src/Cli -- export` | показати, що програма сама створює відсутню теку даних без винятку |
+
+Коди завершення `import`: 0 успіх, 1 немає файлу, 3 некоректний запис, 4 пошкоджений JSON, 5 помилка вводу-виводу. Дані часу виконання лежать у `bin/.../data-dev` (git їх ігнорує); тека `data/` у корені містить лише тестові приклади.
 ## Порівняння режимів публікації
 
 | RID | Режим | Розмір publish | Потрібен runtime |

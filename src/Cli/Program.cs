@@ -9,11 +9,42 @@ using Core.Storage;
 using Core.Services;
 using Cli;
 using Core.Events;
+using System.Reflection;
+using Core.Configuration;
+using Microsoft.Extensions.Configuration;
 
 // ============================================================
 // Аргументи командного рядка
 // ============================================================
-IBookCopyStore inner = StoreFactory.Create(args);  // лаб. 5: має йти ДО очищення args
+// ============================================================
+// ЛАБ 9: конфігурація. Джерела додаються по порядку, кожне наступне ПЕРЕКРИВАЄ попередні:
+// appsettings.json -> appsettings.{профіль}.json -> user-secrets -> змінні CROSSAPP_ -> аргументи --Ключ=значення
+// ============================================================
+var profileName = Environment.GetEnvironmentVariable("CROSSAPP_ENVIRONMENT") ?? "Development";
+var appConfig = new ConfigurationBuilder()
+    .SetBasePath(AppContext.BaseDirectory)                                 // файли шукаємо поруч із програмою, а не в поточній теці
+    .AddJsonFile("appsettings.json", optional: false, reloadOnChange: false)
+    .AddJsonFile($"appsettings.{profileName}.json", optional: true)
+    .AddUserSecrets(Assembly.GetExecutingAssembly(), optional: true)       // secrets.json поза репозиторієм
+    .AddEnvironmentVariables(prefix: "CROSSAPP_")                          // CROSSAPP_Storage__DataPath -> Storage:DataPath
+    .AddCommandLine(args)                                                  // --Storage:DataPath=...
+    .Build();
+var appOptions = appConfig.Get<AppOptions>() ?? new AppOptions();
+
+// проста змінна CROSSAPP_DATA_PATH перекриває розділ Storage:DataPath
+var legacyDataPath = Environment.GetEnvironmentVariable("CROSSAPP_DATA_PATH");
+var storageOptions = new StorageOptions
+{
+    DataPath = string.IsNullOrWhiteSpace(legacyDataPath) ? appOptions.Storage.DataPath : legacyDataPath,
+    FileName = appOptions.Storage.FileName
+};
+
+// ЛАБ 9: підкоманди config / export / import виконуються й завершують програму
+var catalogCommand = args.FirstOrDefault(a => a is "config" or "export" or "import");
+if (catalogCommand is not null)
+    return CatalogCommands.Run(catalogCommand, appConfig, appOptions, storageOptions);
+
+IBookCopyStore inner = StoreFactory.Create(args, storageOptions);   // ЛАБ 9: шлях беремо з конфігурації // лаб. 5: має йти ДО очищення args
 args = args.Except(["--file"]).ToArray();           // решта коду не бачить --file
 // ============================================================
 // ЛАБ 7: підкоманди звітів (report-...). Якщо вказано звіт, виконуємо його і виходимо.
@@ -21,7 +52,7 @@ args = args.Except(["--file"]).ToArray();           // решта коду не 
 // ============================================================
 var reportCommand = args.FirstOrDefault(a => a.StartsWith("report-", StringComparison.Ordinal));
 if (reportCommand is not null)
-    return ReportCommands.Run(reportCommand, inner.List());
+       return ReportCommands.Run(reportCommand, inner.List(), appOptions.Library.LoanDays);   // ЛАБ 9: Library:LoanDays
 
 // ============================================================
 // ЛАБ 8: асинхронні підкоманди (async-...). Як і report-..., виконуються й завершують програму.

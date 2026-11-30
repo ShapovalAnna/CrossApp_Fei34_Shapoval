@@ -9,7 +9,7 @@ public static class ReportService
 {
     public const int LoanPeriodDays = 14;   // термін видачі (у Loan немає DueDate)
 
-    private static DateTime DueOn(Loan loan) => loan.IssuedOn.AddDays(LoanPeriodDays);
+    private static DateTime DueOn(Loan loan, int loanDays) => loan.IssuedOn.AddDays(loanDays);   // ЛАБ 9: термін береться з конфігурації
 //групує примірники за ISBN і будує словник
     private static Dictionary<string, int> CountCopiesByIsbn(IEnumerable<BookCopy> copies) =>
         copies.GroupBy(c => c.Isbn).ToDictionary(g => g.Key, g => g.Count()); 
@@ -25,13 +25,12 @@ public static class ReportService
              .ToList();
 
     // 2) report-overdue: фільтр СПОЧАТКУ, потім сортування і проєкція
-    public static IReadOnlyList<OverdueLine> Overdue(IEnumerable<Loan> loans, DateTime today) =>
-        loans.Where(l => l.Status == LoanStatus.Open && DueOn(l) < today)
-             .OrderBy(l => l.IssuedOn)
-             .ThenBy(l => l.Id, StringComparer.Ordinal)
-             .Select(l => new OverdueLine(l.Id, l.BookCopyId, l.ReaderId, DueOn(l), (today.Date - DueOn(l).Date).Days))
-             .ToList();
-
+    public static IReadOnlyList<OverdueLine> Overdue(IEnumerable<Loan> loans, DateTime today, int loanDays = LoanPeriodDays) =>
+    loans.Where(l => l.Status == LoanStatus.Open && DueOn(l, loanDays) < today)
+         .OrderBy(l => l.IssuedOn)
+         .ThenBy(l => l.Id, StringComparer.Ordinal)
+         .Select(l => new OverdueLine(l.Id, l.BookCopyId, l.ReaderId, DueOn(l, loanDays), (today.Date - DueOn(l, loanDays).Date).Days))
+         .ToList();
     // 3) report-groups: GroupBy за десятиліттям, всередині групи Count і Sum
     public static IReadOnlyList<GroupSummary> ByDecade(IEnumerable<BookDto> books, IEnumerable<BookCopy> copies)
     {

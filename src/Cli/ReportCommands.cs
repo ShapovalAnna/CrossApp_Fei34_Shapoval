@@ -8,7 +8,7 @@ namespace Cli;
 // ЛАБ 7: підкоманди звітів. Тут лише виклики ReportService і вивід .
 public static class ReportCommands
 {
-    public static int Run(string command, IReadOnlyList<BookCopy> copies)
+   public static int Run(string command, IReadOnlyList<BookCopy> copies, int loanDays)   // ЛАБ 9: термін із Library:LoanDays
     {
         var today = DateTime.Today;
         var books = SampleData.Books();
@@ -22,8 +22,8 @@ public static class ReportCommands
                 break;
 
             case "report-overdue":
-                PrintLines($"Прострочені видачі (термін {ReportService.LoanPeriodDays} днів) станом на {today:dd.MM.yyyy}:",
-                    ReportService.Overdue(loans, today),
+                PrintLines($"Прострочені видачі (термін {loanDays} днів) станом на {today:dd.MM.yyyy}:",
+                    ReportService.Overdue(loans, today, loanDays),
                     o => $"{o.LoanId,-7} {o.CopyId,-7} {o.ReaderId,-7} до {o.DueOn:dd.MM.yyyy}  прострочено {o.DaysOverdue,2} дн.");
                 break;
 
