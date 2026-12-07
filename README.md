@@ -468,6 +468,87 @@ chmod +x ./Cli
 | 4 | `dotnet user-secrets list --project src/Cli` | показати, що секрет існує (лежить у `secrets.json` у профілі користувача) |
 | 4 | `git grep -n "local-dev-key" -- src tests"` | довести, що секрету немає в репозиторії (вивід порожній) |
 Коди завершення `import`: 0 успіх, 1 немає файлу, 3 некоректний запис, 4 пошкоджений JSON, 5 помилка вводу-виводу. Дані часу виконання лежать у `bin/.../data-dev` (git їх ігнорує); тека `data/` у корені містить лише тестові приклади.
+## Лабораторна 10. Minimal API: CRUD над Core, валідація, OpenAPI (Scalar)
+
+Друга точка входу `src/Api` працює з тим самим `Core`, що й `Cli` (Cli залишається робочим). Доменна сутність `Book` (isbn, назва, автор, рік, кількість примірників) назовні не віддається: клієнт бачить лише DTO `BookResponse`, а приймає `SaveBookRequest`. Усі команди виконуються з кореня solution у PowerShell; API запускається в окремому терміналі й працює, поки його не зупинити (Ctrl+C).
+
+### Запуск і порт
+
+```powershell
+dotnet run --project src/Api --urls http://localhost:5080
+```
+
+Порт **5080** (зафіксований і в `src/Api/Properties/launchSettings.json`). Якщо видає `Address already in use`, закрийте попередній запуск. OpenAPI і Scalar увімкнені лише в Development (так запускає `dotnet run`):
+
+| Що | Адреса |
+|---|---|
+| Scalar UI | `http://localhost:5080/scalar/v1` |
+| OpenAPI-документ | `http://localhost:5080/openapi/v1.json` |
+| Перевірка живості | `http://localhost:5080/health` |
+
+### Маршрути
+
+| Метод | Шлях | Тіло запиту | Успіх | Помилки |
+|---|---|---|---|---|
+| GET | `/api/books?author=...` | немає | 200 + список (фільтр за автором необов'язковий) | немає |
+| GET | `/api/books/{id}` | немає | 200 + книга | 404 |
+| POST | `/api/books` | `SaveBookRequest` | 201 Created + заголовок `Location` | 400 (валідація або криве тіло), 409 (такий ISBN уже є) |
+| PUT | `/api/books/{id}` | `SaveBookRequest` | 200 + оновлена книга | 400, 404 |
+| DELETE | `/api/books/{id}` | немає | 204 No Content | 404 |
+| GET | `/health` | немає | 200 `{"status":"ok"}` | немає |
+
+Помилки повертаються у форматі ProblemDetails (RFC 9457, `application/problem+json`) і не містять деталей виключень. Непередбачений виняток дає 500 без stack trace (`AddProblemDetails` + `UseExceptionHandler`).
+
+### Правила валідації вхідного DTO
+
+| Поле JSON | Правило |
+|---|---|
+| `isbn` | обов'язкове, до 20 символів |
+| `title` | обов'язкове, до 200 символів |
+| `author` | обов'язкове, до 100 символів |
+| `year` | від 1450 до поточного року |
+| `copies` | від 0 до 1000 |
+
+Порушення дають 400 зі словником помилок по полях. Криве тіло (порожнє, зламаний JSON, `"year":"abc"`) теж дає 400, а не 500.
+
+### Приклади curl
+
+`curl.exe` (саме з `.exe`, інакше PowerShell підставить свій псевдонім). Тіла запитів лежать у `src/Api/requests/*.json`, бо лапки в PowerShell ламають inline-JSON. Перед запуском: `[Console]::OutputEncoding = [Text.Encoding]::UTF8`.
+
+```powershell
+# створити книгу: 201 Created + Location: /api/books/<id>
+curl.exe -i -X POST http://localhost:5080/api/books -H "Content-Type: application/json" --data "@src/Api/requests/new-book.json"
+
+# помилки валідації: 400 + errors по полях Isbn, Title, Author, Year, Copies
+curl.exe -i -X POST http://localhost:5080/api/books -H "Content-Type: application/json" --data "@src/Api/requests/bad-book.json"
+
+# фільтр за автором (кирилиця в URL кодується: франко = %D1%84%D1%80%D0%B0%D0%BD%D0%BA%D0%BE)
+curl.exe -i "http://localhost:5080/api/books?author=%D1%84%D1%80%D0%B0%D0%BD%D0%BA%D0%BE"
+```
+
+### Команди для демонстрації
+
+| № | Команда | Для чого |
+|---|---|---|
+| **1** | `dotnet run --project src/Api --urls http://localhost:5080` (перший термінал) | запустити API |
+| 1 | відкрити у браузері `http://localhost:5080/scalar/v1` | Scalar UI показує всі п'ять маршрутів книг (джерело: `/openapi/v1.json`) |
+| **2** | `[Console]::OutputEncoding = [Text.Encoding]::UTF8` (другий термінал) | щоб кирилиця у відповідях читалась |
+| 2 | `curl.exe -i -X POST http://localhost:5080/api/books -H "Content-Type: application/json" --data "@src/Api/requests/new-book.json"` | створити запис: 201 Created, у `Location` та в тілі є `id` |
+| 2 | `$id = "<id з відповіді>"` | запам'ятати id у змінній |
+| 2 | `curl.exe -i "http://localhost:5080/api/books/$id"` | отримати запис за id: 200 |
+| **3** | `curl.exe -i -X PUT "http://localhost:5080/api/books/$id" -H "Content-Type: application/json" --data "@src/Api/requests/update-book.json"` | PUT з правильними даними: 200, поля змінились |
+| 3 | `curl.exe -i -X PUT "http://localhost:5080/api/books/$id" -H "Content-Type: application/json" --data "@src/Api/requests/empty-title.json"` | PUT з порожньою назвою: 400 з помилкою по полю `Title` |
+| **4** | `curl.exe -i -X DELETE "http://localhost:5080/api/books/$id"` | видалити: 204 No Content |
+| 4 | `curl.exe -i "http://localhost:5080/api/books/$id"` | той самий id після видалення: 404 |
+| 4 | відкрити `src/Api/Program.cs`, рядок з `AddSingleton<IBookStore>` | показати реєстрацію сховища в DI (делегатом, а не статично) |
+
+### Як це влаштовано
+
+- `Core` не знає про HTTP: сховище описане інтерфейсом `IBookStore` (async-методи з `CancellationToken`), реалізація `InMemoryBookStore`.
+- Сховище зареєстроване як **Singleton**: один екземпляр на весь застосунок, тому всередині потокобезпечний `ConcurrentDictionary`. На 11-му тижні реалізацію можна підмінити на EF Core, маршрути не зміняться.
+- DTO відокремлені від доменної сутності: зміни всередині `Book` не ламають JSON-контракт, а приватні поля й інваріанти не потрапляють до клієнта.
+- Валідація двоступенева: `SaveBookRequest.TryValidate` дає зрозумілий 400, `Book.Create` у домені є останньою лінією захисту.
+- Тести `Core.Tests`: 33 (додано 9 для `Book` і `InMemoryBookStore`).
 ## Порівняння режимів публікації
 
 | RID | Режим | Розмір publish | Потрібен runtime |
