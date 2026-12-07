@@ -45,7 +45,33 @@ public static class SampleData
         new BookDto("B-012", "978-966-03-0101-1", "Кайдашева сім'я", 1879),
         new BookDto("B-013", "978-966-03-0202-2", "Тіні забутих предків", 1911)
     ];
+    // ЛАБ 10: автори для API (в Books() поля Author немає). Ключ - Id видання.
+    private static readonly Dictionary<string, string> Authors = new()
+    {
+        ["B-001"] = "Тарас Шевченко",
+        ["B-002"] = "Іван Багряний",
+        ["B-003"] = "Василь Шкляр",
+        ["B-004"] = "Михайло Булгаков",
+        ["B-005"] = "Іван Франко",
+        ["B-006"] = "Сергій Жадан",
+        ["B-007"] = "Леся Українка",
+        ["B-009"] = "Софія Андрухович",
+        ["B-010"] = "Панас Мирний",
+        ["B-011"] = "Валер'ян Підмогильний",
+        ["B-012"] = "Іван Нечуй-Левицький",
+        ["B-013"] = "Михайло Коцюбинський"
+    };
 
+    // ЛАБ 10: книги для API = видання + автор + кількість примірників цього видання
+    public static IEnumerable<Book> Catalog()
+    {
+        var copies = BookCopies().ToList();
+        return Books().Select(b => Book.Create(
+            b.Id, b.Isbn, b.Title,
+            Authors.GetValueOrDefault(b.Id, "Невідомий автор"),
+            b.Year,
+            copies.Count(c => c.Isbn == b.Isbn)));
+    }
     // ЛАБ 7: 19 видач. Дати задано "днів тому", щоб прострочені були завжди, коли б ти не запускала.
     public static IReadOnlyList<Loan> Loans(DateTime today)
     {
