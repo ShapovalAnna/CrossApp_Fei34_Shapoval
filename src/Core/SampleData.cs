@@ -80,7 +80,7 @@ public static class SampleData
         {
             var copy = copies[row.Copy];
             var loan = Loan.Open(row.Id, copy, row.Reader, today.AddDays(-row.IssuedAgo));
-            if (row.ReturnedAgo is int back)
+            if (row.ReturnedAgo is int back) //якщо значення не null, дістань його в змінну back
                 loan.Close(today.AddDays(-back), copy);
             loans.Add(loan);
         }
