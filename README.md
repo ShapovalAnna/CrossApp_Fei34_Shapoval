@@ -549,6 +549,92 @@ curl.exe -i "http://localhost:5080/api/books?author=%D1%84%D1%80%D0%B0%D0%BD%D0%
 - DTO відокремлені від доменної сутності: зміни всередині `Book` не ламають JSON-контракт, а приватні поля й інваріанти не потрапляють до клієнта.
 - Валідація двоступенева: `SaveBookRequest.TryValidate` дає зрозумілий 400, `Book.Create` у домені є останньою лінією захисту.
 - Тести `Core.Tests`: 33 (додано 9 для `Book` і `InMemoryBookStore`).
+
+## Лабораторна 11. EF Core + SQLite: Infrastructure, міграції, зв'язок 1:N
+
+Дані книг тепер зберігаються у файлі SQLite і переживають перезапуск API (у Лабі 10 вони жили лише в пам'яті). Додано проєкт `src/Infrastructure`. Напрям залежностей: `Api → Infrastructure → Core`. Core про EF Core нічого не знає, пакети EF підключені лише в `Infrastructure` (і `Microsoft.EntityFrameworkCore.Design` в `Api`, бо звідти запускається `dotnet ef`). Усі команди виконуються з кореня solution у PowerShell.
+
+### Склад Infrastructure
+
+| Файл | Призначення |
+|---|---|
+| `Persistence/BookRow.cs`, `CopyRow.cs` | моделі збереження (рядки таблиць `Books` і `Copies`), окремі від доменної `Book` |
+| `Persistence/AppDbContext.cs` | `DbContext`: `DbSet<BookRow>`, `DbSet<CopyRow>` і налаштування Fluent API |
+| `Persistence/DbSeeder.cs` | початкові дані (13 книг, 18 примірників), додаються лише в порожню базу |
+| `EfBookStore.cs` | реалізація `IBookStore` поверх `AppDbContext`; рядок у доменну `Book` перетворюється лише через `Book.Create` |
+| `Migrations/` | міграція `InitialCreate` (`Up`/`Down`) і знімок моделі |
+
+### Схема бази
+
+| Таблиця | Поля | Ключі й обмеження |
+|---|---|---|
+| `Books` | `Id` (TEXT, до 32), `Isbn` (TEXT, до 20), `Title` (TEXT, до 200), `Author` (TEXT, до 100), `Year` (INTEGER), `CopiesCount` (INTEGER) | PK `Id`; унікальний індекс `IX_Books_Isbn` |
+| `Copies` | `Id` (INTEGER, автонумерація), `BookId` (TEXT), `InventoryNumber` (TEXT, до 32), `Condition` (TEXT, до 20), `IsIssued` (INTEGER 0/1) | PK `Id`; FK `BookId → Books.Id` з `ON DELETE CASCADE`; унікальний `IX_Copies_InventoryNumber`; індекс `IX_Copies_BookId` |
+
+Зв'язок 1:N: одна книга має багато примірників; видалення книги видаляє її примірники. Службові таблиці EF: `__EFMigrationsHistory` (які міграції застосовані) і `__EFMigrationsLock`.
+
+### Де лежить база
+
+Рядок підключення в `src/Api/appsettings.json`:
+
+```json
+"ConnectionStrings": { "AppDb": "Data Source=data/app.db" }
+```
+
+Відносний шлях рахується від теки зі збіркою Api, тому і `dotnet run`, і `dotnet ef` працюють з одним файлом:
+`src\Api\bin\Debug\net10.0\data\app.db`. Файли `*.db`, `*.db-shm`, `*.db-wal` у git не потрапляють (`.gitignore`), а міграції в репозиторії є.
+
+При запуску в Development API сам застосовує міграції (`MigrateAsync`) і заповнює порожню базу прикладами. `DbContext` зареєстрований як Scoped, `IBookStore` теж Scoped (`AddScoped<IBookStore, EfBookStore>()` у `Program.cs`).
+
+### Команди EF Core
+
+Один раз потрібен інструмент (версія 10.x):
+
+```powershell
+dotnet tool install --global dotnet-ef --version "10.*"
+dotnet ef --version
+```
+
+```powershell
+# створити міграцію після зміни моделі
+dotnet ef migrations add InitialCreate --project src/Infrastructure --startup-project src/Api
+
+# застосувати міграції до бази
+dotnet ef database update --project src/Infrastructure --startup-project src/Api
+
+# скасувати останню міграцію, яка ще не застосована
+dotnet ef migrations remove --project src/Infrastructure --startup-project src/Api
+```
+
+Скинути базу до початкового стану: зупинити API (Ctrl+C), закрити клієнт БД і виконати:
+
+```powershell
+Remove-Item src\Api\bin\Debug\net10.0\data\app.db*
+dotnet ef database update --project src/Infrastructure --startup-project src/Api
+```
+
+Після цього база створюється заново, а сідер заповнює її при наступному запуску API.
+
+### Команди для демонстрації
+
+| № | Команда | Для чого |
+|---|---|---|
+| **1** | відкрити `src/Core/Core.csproj` і `src/Infrastructure/Infrastructure.csproj` | у Core немає пакетів EF, вони лише в Infrastructure |
+| **2** | `Remove-Item src\Api\bin\Debug\net10.0\data\app.db*` | видалити базу |
+| 2 | `dotnet ef database update --project src/Infrastructure --startup-project src/Api` | міграція створює таблиці `Books`, `Copies`, `__EFMigrationsHistory` (перевірити в DB Browser for SQLite) |
+| **3** | `dotnet run --project src/Api --urls http://localhost:5080`, у Scalar (`/scalar/v1`) POST нової книги | 201 Created |
+| 3 | відкрити `app.db` у DB Browser, таблиця `Books` | новий рядок є в базі |
+| **4** | Ctrl+C, запустити API ще раз, GET списку | книга на місці, у логу немає `INSERT` від сідера |
+| 4 | відкрити `src/Infrastructure/EfBookStore.cs`, метод `ToDomain` | показати перетворення рядка БД у доменну `Book` через `Book.Create` |
+
+### Як це влаштовано
+
+- EF Core відображає не доменну `Book`, а окремі `BookRow` і `CopyRow`: домен має приватний конструктор і інваріанти, а EF потрібні публічні властивості для запису. Так збереження не ламає домен.
+- Читання (`ListAsync`, `GetByIdAsync`) виконується з `AsNoTracking()`, бо ці рядки ми не змінюємо. `UpdateAsync` і `RemoveAsync` беруть відстежуваний рядок, зміни записує `SaveChangesAsync`.
+- Фільтр за автором виконується в пам'яті (`OrdinalIgnoreCase`): `LIKE` у SQLite не ігнорує регістр для кирилиці. Сортування за назвою виконується в SQL (`ORDER BY "Title"`).
+- Дублікат ISBN відхиляє і API (409 при POST), і сама база (унікальний індекс, `DbUpdateException`).
+- Міграції
+
 ## Порівняння режимів публікації
 
 | RID | Режим | Розмір publish | Потрібен runtime |
