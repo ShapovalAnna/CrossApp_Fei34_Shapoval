@@ -486,3 +486,7 @@ $RECYCLE.BIN/
 data/big.json
 Claude outputs/
 TestResults/
+# ЛАБ 11: файли бази даних SQLite
+*.db
+*.db-shm
+*.db-wal
